@@ -91,7 +91,7 @@ export default function LocationSearch({ label, value, onChange, placeholder, re
       )}
 
       {open && results.length > 0 && (
-        <div className="absolute top-full mt-1 left-0 right-0 z-50 bg-white border border-gray-200 rounded-xl shadow-lg overflow-hidden">
+        <div className="absolute top-full mt-1 left-0 right-0 z-50 bg-white border border-gray-200 rounded-xl shadow-lg max-h-56 overflow-y-auto scrollbar-thin">
           {results.map((r, i) => (
             <button
               key={i}

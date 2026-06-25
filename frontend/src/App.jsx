@@ -42,7 +42,7 @@ function TripNotificationBanner() {
 
   if (notification?.type === 'arrived') {
     return (
-      <div className="fixed bottom-5 right-5 z-[9999] max-w-sm animate-bounce-in">
+      <div className="fixed top-4 left-4 right-4 sm:top-auto sm:bottom-5 sm:left-auto sm:right-5 sm:translate-x-0 z-[9999] max-w-sm mx-auto sm:mx-0 animate-bounce-in">
         <div className="bg-emerald-700 text-white rounded-2xl shadow-2xl px-5 py-4 flex items-start gap-3">
           <span className="text-2xl flex-shrink-0">✅</span>
           <div className="flex-1 min-w-0">
@@ -66,7 +66,7 @@ function TripNotificationBanner() {
 
   if (trip?.status === 'active') {
     return (
-      <div className="fixed bottom-5 right-5 z-[9999] max-w-sm">
+      <div className="fixed top-4 left-4 right-4 sm:top-auto sm:bottom-5 sm:left-auto sm:right-5 sm:translate-x-0 z-[9999] max-w-sm mx-auto sm:mx-0">
         <div className="bg-white border border-blue-200 rounded-2xl shadow-xl px-4 py-3 flex items-center gap-3">
           <span className="text-xl flex-shrink-0 animate-pulse">🚑</span>
           <div className="flex-1 min-w-0">

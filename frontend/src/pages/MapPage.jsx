@@ -10,6 +10,7 @@ import {
 } from '../services/api';
 import { socketService } from '../services/socket';
 import { useTripContext } from '../context/TripContext';
+import { useAuth } from '../context/AuthContext';
 
 const BLURU = [12.9716, 77.5946];
 
@@ -50,6 +51,7 @@ function StatusPill({ status }) {
 export default function MapPage() {
   const navigate = useNavigate();
   const tripCtx = useTripContext();
+  const { user } = useAuth();
 
   const mapContainerRef = useRef(null);
   const mapRef          = useRef(null);
@@ -64,6 +66,7 @@ export default function MapPage() {
   const [lastUpdate, setLastUpdate]       = useState(null);
   const [feedItems, setFeedItems]         = useState([]);
   const [loading, setLoading]             = useState(true);
+  const [mobileView, setMobileView]       = useState('map'); // 'map' or 'panel'
 
   const [routeSrc, setRouteSrc]           = useState(null);
   const [routeDst, setRouteDst]           = useState(null);
@@ -143,6 +146,17 @@ export default function MapPage() {
     const interval = setInterval(fetchAll, 15000);
     return () => clearInterval(interval);
   }, []);
+
+  // Auto-assign ambulance if driver
+  useEffect(() => {
+    if (user && user.role === 'driver' && ambulances.length > 0 && !selectedAmbId) {
+      const myAmb = ambulances.find(a => a.driver_name === user.name);
+      if (myAmb) {
+        setSelectedAmbId(String(myAmb.id));
+        setSelectedAmbName(myAmb.driver_name);
+      }
+    }
+  }, [ambulances, user, selectedAmbId]);
 
   // On arrived → clear destination + notify trip complete
   useEffect(() => {
@@ -267,16 +281,30 @@ export default function MapPage() {
     return () => { map.remove(); mapRef.current = null; };
   }, []);
 
+  // Leaflet invalidates size on mobile layout toggle to reload tiles properly
+  useEffect(() => {
+    if (mobileView === 'map' && mapRef.current) {
+      const timer = setTimeout(() => {
+        mapRef.current.invalidateSize();
+      }, 150);
+      return () => clearTimeout(timer);
+    }
+  }, [mobileView]);
+
   // Ambulance markers + stored routes
   useEffect(() => {
     if (!mapReady || !mapRef.current) return;
     const map = mapRef.current;
     const markers = markersRef.current;
     const addedAmbIds = new Set();
-    ambulances.forEach(amb => {
-      const lat = parseFloat(amb.latitude);
-      const lng = parseFloat(amb.longitude);
-      if (isNaN(lat) || isNaN(lng)) return;
+    
+    if (user?.role !== 'police') {
+      ambulances.forEach(amb => {
+        if (user?.role === 'driver' && amb.driver_name !== user.name) return;
+        
+        const lat = parseFloat(amb.latitude);
+        const lng = parseFloat(amb.longitude);
+        if (isNaN(lat) || isNaN(lng)) return;
       addedAmbIds.add(amb.id);
 
       // ── Do not render global marker/route if this is the actively animated ambulance ──
@@ -311,7 +339,9 @@ export default function MapPage() {
           }
         } catch {}
       }
-    });
+      });
+    }
+
     Object.keys(markers.ambulances).forEach(id => {
       if (!addedAmbIds.has(Number(id))) {
         map.removeLayer(markers.ambulances[id]);
@@ -319,7 +349,7 @@ export default function MapPage() {
         if (markers.routes[id]) { map.removeLayer(markers.routes[id]); delete markers.routes[id]; }
       }
     });
-  }, [ambulances, mapReady]);
+  }, [ambulances, mapReady, user]);
 
   // Incident markers
   useEffect(() => {
@@ -355,42 +385,48 @@ export default function MapPage() {
     const map = mapRef.current;
     const markers = markersRef.current;
     const addedIds = new Set();
-    hospitals.forEach(h => {
-      const lat = parseFloat(h.latitude);
-      const lng = parseFloat(h.longitude);
+    
+    if (user?.role !== 'police') {
+      hospitals.forEach(h => {
+        const lat = parseFloat(h.latitude);
+        const lng = parseFloat(h.longitude);
       if (isNaN(lat) || isNaN(lng)) return;
       addedIds.add(h.id);
-      if (!markers.hospitals[h.id]) {
-        markers.hospitals[h.id] = L.marker([lat, lng], { icon: makeIcon('🏥', '#10b981', 36) })
-          .bindTooltip(`<b>🏥 ${h.name}</b><br/>Beds: ${h.available}/${h.capacity}`, { direction: 'top' })
-          .addTo(map);
-      }
-    });
+        if (!markers.hospitals[h.id]) {
+          markers.hospitals[h.id] = L.marker([lat, lng], { icon: makeIcon('🏥', '#10b981', 36) })
+            .bindTooltip(`<b>🏥 ${h.name}</b><br/>Beds: ${h.available}/${h.capacity}`, { direction: 'top' })
+            .addTo(map);
+        }
+      });
+    }
     Object.keys(markers.hospitals).forEach(id => {
       if (!addedIds.has(Number(id))) { map.removeLayer(markers.hospitals[id]); delete markers.hospitals[id]; }
     });
-  }, [hospitals, mapReady]);
+  }, [hospitals, mapReady, user]);
 
   useEffect(() => {
     if (!mapReady || !mapRef.current) return;
     const map = mapRef.current;
     const markers = markersRef.current;
     const addedIds = new Set();
-    stations.forEach(s => {
-      const lat = parseFloat(s.latitude);
-      const lng = parseFloat(s.longitude);
+    
+    if (user?.role !== 'driver') {
+      stations.forEach(s => {
+        const lat = parseFloat(s.latitude);
+        const lng = parseFloat(s.longitude);
       if (isNaN(lat) || isNaN(lng)) return;
       addedIds.add(s.id);
-      if (!markers.stations[s.id]) {
-        markers.stations[s.id] = L.marker([lat, lng], { icon: makeIcon('🚔', '#1d4ed8', 36) })
-          .bindTooltip(`<b>🚔 ${s.name}</b>${s.zone ? `<br/>${s.zone}` : ''}${s.phone ? `<br/>${s.phone}` : ''}`, { direction: 'top' })
-          .addTo(map);
-      }
-    });
+        if (!markers.stations[s.id]) {
+          markers.stations[s.id] = L.marker([lat, lng], { icon: makeIcon('🚔', '#1d4ed8', 36) })
+            .bindTooltip(`<b>🚔 ${s.name}</b>${s.zone ? `<br/>${s.zone}` : ''}${s.phone ? `<br/>${s.phone}` : ''}`, { direction: 'top' })
+            .addTo(map);
+        }
+      });
+    }
     Object.keys(markers.stations).forEach(id => {
       if (!addedIds.has(Number(id))) { map.removeLayer(markers.stations[id]); delete markers.stations[id]; }
     });
-  }, [stations, mapReady]);
+  }, [stations, mapReady, user]);
 
   useEffect(() => {
     if (!mapReady || !mapRef.current) return;
@@ -898,19 +934,19 @@ export default function MapPage() {
   const statusInfo = routeStatusLabel();
 
   return (
-    <div className="h-screen w-screen flex overflow-hidden bg-gray-100 font-inter">
+    <div className="h-screen w-screen flex flex-col md:flex-row overflow-hidden bg-gray-100 font-inter relative">
 
       {/* ── Sidebar ── */}
-      <aside className="w-[310px] flex-shrink-0 flex flex-col bg-white border-r border-gray-200 shadow-sm overflow-y-auto overflow-x-hidden">
+      <aside className={`${mobileView === 'panel' ? 'flex flex-1 w-full' : 'hidden'} md:w-[310px] md:flex flex-shrink-0 flex flex-col bg-white border-r border-gray-200 shadow-sm overflow-y-auto overflow-x-hidden`}>
 
         {/* Header */}
         <div className="px-4 py-3 border-b border-gray-100 flex-shrink-0 bg-gray-50">
           <button
-            onClick={() => navigate('/')}
+            onClick={() => navigate(user?.role === 'driver' ? '/driver' : user?.role === 'police' ? '/police' : '/')}
             className="flex items-center gap-1.5 text-gray-500 hover:text-blue-600 text-[11px] font-inter font-medium mb-2 transition-colors group"
           >
             <ChevronLeft size={13} className="group-hover:-translate-x-0.5 transition-transform" />
-            Back to Dashboard
+            {user?.role === 'driver' ? 'Back to Driver Console' : user?.role === 'police' ? 'Back to Police Console' : 'Back to Dashboard'}
           </button>
           <div className="flex items-center justify-between">
             <div>
@@ -927,14 +963,6 @@ export default function MapPage() {
               </div>
             </div>
           </div>
-          {/* Report Incident shortcut */}
-          <button
-            onClick={() => navigate('/police')}
-            className="mt-2.5 w-full flex items-center justify-center gap-1.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-inter font-semibold text-[11px] transition-colors shadow-sm"
-          >
-            <Plus size={12} />
-            Report Incident / Road Block
-          </button>
         </div>
 
         {/* Route Planner */}
@@ -949,27 +977,34 @@ export default function MapPage() {
           </div>
 
           {/* Ambulance selector */}
-          <div className="mb-2">
-            <p className="text-[10px] text-gray-500 font-inter font-medium mb-1 flex items-center gap-1">
-              <Truck size={10} /> Assign Ambulance (optional)
-            </p>
-            <select
-              value={selectedAmbId}
-              onChange={e => {
-                setSelectedAmbId(e.target.value);
-                const found = ambulances.find(a => String(a.id) === e.target.value);
-                setSelectedAmbName(found?.driver_name || '');
-              }}
-              className="w-full text-[12px] font-inter bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 text-gray-700 focus:outline-none focus:border-blue-400"
-            >
-              <option value="">— No assignment (preview only) —</option>
-              {ambulances.map(a => (
-                <option key={a.id} value={a.id} disabled={a.status === 'ACTIVE'}>
-                  #{a.id} {a.driver_name} ({a.status})
-                </option>
-              ))}
-            </select>
-          </div>
+          {(user?.role !== 'driver' && user?.role !== 'police') && (
+            <div className="mb-2">
+              <p className="text-[10px] text-gray-500 font-inter font-medium mb-1 flex items-center gap-1">
+                <Truck size={10} /> Assign Ambulance (optional)
+              </p>
+              <select
+                value={selectedAmbId}
+                onChange={e => {
+                  setSelectedAmbId(e.target.value);
+                  const found = ambulances.find(a => String(a.id) === e.target.value);
+                  setSelectedAmbName(found?.driver_name || '');
+                }}
+                className="w-full text-[12px] font-inter bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 text-gray-700 focus:outline-none focus:border-blue-400"
+              >
+                <option value="">— No assignment (preview only) —</option>
+                {ambulances.map(a => (
+                  <option key={a.id} value={a.id} disabled={a.status === 'ACTIVE'}>
+                    #{a.id} {a.driver_name} ({a.status})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          {user?.role === 'driver' && selectedAmbId && (
+            <div className="mb-2 px-2.5 py-1.5 bg-blue-50 border border-blue-100 rounded-lg flex items-center gap-2 text-blue-700 text-[11px] font-inter">
+               <Truck size={12} /> Assigned to Unit #{selectedAmbId}
+            </div>
+          )}
 
           <div className="flex flex-col gap-2">
             <LocationSearch label="From (source)" value={routeSrc} onChange={setRouteSrc} placeholder="Search start location…" />
@@ -977,7 +1012,7 @@ export default function MapPage() {
           </div>
 
           {statusInfo && (
-            <p className={`text-[11px] font-inter font-medium mt-2 ${statusInfo.color}`}>{statusInfo.text}</p>
+            <p className={`text-[11px] font-inter font-medium mt-2 ${statusInfo.color} md:block hidden`}>{statusInfo.text}</p>
           )}
 
           {rerouted && (
@@ -1023,42 +1058,62 @@ export default function MapPage() {
           </div>
         </div>
 
-        {/* Ambulances list */}
-        <div className="px-4 py-3 border-b border-gray-100 flex-shrink-0">
-          <SectionLabel>Ambulances ({ambulances.length})</SectionLabel>
-          {loading ? (
-            <p className="text-[12px] text-gray-400 font-inter py-2">Loading…</p>
-          ) : ambulances.length === 0 ? (
-            <p className="text-[12px] text-gray-400 font-inter py-2">No ambulances registered.</p>
-          ) : ambulances.map(amb => (
-            <div key={amb.id} className="flex items-center gap-2 py-2 border-b border-gray-50 last:border-0">
-              <div className={`w-7 h-7 rounded-lg flex items-center justify-center text-sm flex-shrink-0 ${amb.status === 'ACTIVE' ? 'bg-red-100 border border-red-200' : 'bg-gray-100 border border-gray-200'}`}>🚑</div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className="font-inter font-semibold text-[12px] text-gray-900 truncate">{amb.driver_name}</span>
-                  <StatusPill status={amb.status} />
-                </div>
-                {amb.destination && <p className="text-[10px] text-blue-500 font-inter truncate">→ {amb.destination}</p>}
+        {/* Map Legend */}
+        <div className="px-4 py-3 border-b border-gray-100 flex-shrink-0 bg-gray-50/50">
+          <SectionLabel>Map Legend</SectionLabel>
+          <div className="grid grid-cols-2 gap-2 text-[10px] text-gray-600 font-inter">
+            {[
+              ['🚑','Ambulance'], ['🚔','Police Stn'], ['🏥','Hospital'],
+              ['⚠️','Incident'], ['🚧','Blocked'], ['📍','Start Point'], ['🏁','End Point'],
+            ].map(([icon, label]) => (
+              <div key={label} className="flex items-center gap-1.5 bg-white rounded-lg p-1.5 border border-gray-100 shadow-sm">
+                <span className="text-[12px]">{icon}</span>
+                <span className="font-semibold text-gray-700 truncate" title={label}>{label}</span>
               </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
 
-        {/* Police Stations */}
-        <div className="px-4 py-3 border-b border-gray-100 flex-shrink-0">
-          <SectionLabel>Traffic Police Stations ({stations.length})</SectionLabel>
-          {stations.length === 0 ? (
-            <p className="text-[12px] text-gray-400 font-inter py-1">No stations. Add via Admin → Facilities.</p>
-          ) : stations.map(s => (
-            <div key={s.id} className="flex items-center gap-2 py-1.5 border-b border-gray-50 last:border-0">
-              <span className="text-sm flex-shrink-0">🚔</span>
-              <div className="min-w-0">
-                <p className="text-[12px] font-inter font-semibold text-gray-900 truncate">{s.name}</p>
-                {s.zone && <p className="text-[10px] text-gray-400 font-inter">{s.zone}</p>}
+        {/* Ambulances list */}
+        {user?.role !== 'police' && (
+          <div className="px-4 py-3 border-b border-gray-100 flex-shrink-0">
+            <SectionLabel>{user?.role === 'driver' ? 'My Ambulance' : `Ambulances (${ambulances.length})`}</SectionLabel>
+            {loading ? (
+              <p className="text-[12px] text-gray-400 font-inter py-2">Loading…</p>
+            ) : ambulances.filter(amb => user?.role === 'driver' ? amb.driver_name === user.name : true).length === 0 ? (
+              <p className="text-[12px] text-gray-400 font-inter py-2">No ambulances found.</p>
+            ) : ambulances.filter(amb => user?.role === 'driver' ? amb.driver_name === user.name : true).map(amb => (
+              <div key={amb.id} className="flex items-center gap-2 py-2 border-b border-gray-50 last:border-0">
+                <div className={`w-7 h-7 rounded-lg flex items-center justify-center text-sm flex-shrink-0 ${amb.status === 'ACTIVE' ? 'bg-red-100 border border-red-200' : 'bg-gray-100 border border-gray-200'}`}>🚑</div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-inter font-semibold text-[12px] text-gray-900 truncate">{amb.driver_name}</span>
+                    <StatusPill status={amb.status} />
+                  </div>
+                  {amb.destination && <p className="text-[10px] text-blue-500 font-inter truncate">→ {amb.destination}</p>}
+                </div>
               </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
+
+        {/* Police Stations */}
+        {user?.role !== 'driver' && (
+          <div className="px-4 py-3 border-b border-gray-100 flex-shrink-0">
+            <SectionLabel>Traffic Police Stations ({stations.length})</SectionLabel>
+            {stations.length === 0 ? (
+              <p className="text-[12px] text-gray-400 font-inter py-1">No stations. Add via Admin → Facilities.</p>
+            ) : stations.map(s => (
+              <div key={s.id} className="flex items-center gap-2 py-1.5 border-b border-gray-50 last:border-0">
+                <span className="text-sm flex-shrink-0">🚔</span>
+                <div className="min-w-0">
+                  <p className="text-[12px] font-inter font-semibold text-gray-900 truncate">{s.name}</p>
+                  {s.zone && <p className="text-[10px] text-gray-400 font-inter">{s.zone}</p>}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
 
         {/* Road Blocks */}
         <div className="px-4 py-3 border-b border-gray-100 flex-shrink-0">
@@ -1160,23 +1215,18 @@ export default function MapPage() {
       </aside>
 
       {/* ── Map Area ── */}
-      <main className="flex-1 relative overflow-hidden">
+      <main className={`${mobileView === 'map' ? 'flex-1' : 'hidden'} md:block md:flex-1 relative overflow-hidden`}>
         <div ref={mapContainerRef} className="absolute inset-0 z-0" />
 
-        <div className="absolute top-3 right-3 z-10 pointer-events-none">
-          <div className="bg-white/95 backdrop-blur-sm shadow-md border border-gray-200 rounded-xl px-3 py-2 flex items-center gap-2 flex-wrap max-w-[520px]">
-            <span className="text-[10px] font-semibold text-gray-400 font-inter uppercase tracking-wider">Legend</span>
-            <span className="w-px h-3 bg-gray-200" />
-            {[
-              ['🚑','Ambulance'], ['🚔','Police Stn'], ['🏥','Hospital'],
-              ['⚠️','Incident'], ['🚧','Blocked'], ['📍','Start'], ['🏁','End'],
-            ].map(([icon, label]) => (
-              <span key={label} className="text-[11px] text-gray-600 font-inter flex items-center gap-0.5">
-                <span>{icon}</span><span className="hidden sm:inline">{label}</span>
-              </span>
-            ))}
+        {/* Floating Route Progress on Map (visible on mobile only when active) */}
+        {statusInfo && (
+          <div className="absolute top-3 left-3 right-3 z-[1000] pointer-events-none md:hidden">
+            <div className="bg-white/95 backdrop-blur-sm shadow-md border border-gray-200 rounded-xl px-3 py-2 flex items-center gap-2">
+              <span className="animate-pulse text-sm">🚑</span>
+              <span className={`text-[11px] font-bold font-inter ${statusInfo.color}`}>{statusInfo.text}</span>
+            </div>
           </div>
-        </div>
+        )}
 
         {!mapReady && (
           <div className="absolute inset-0 z-20 flex items-center justify-center bg-gray-50">
@@ -1187,6 +1237,23 @@ export default function MapPage() {
           </div>
         )}
       </main>
+
+      {/* Floating mobile toggle button */}
+      <button
+        onClick={() => setMobileView(mobileView === 'map' ? 'panel' : 'map')}
+        className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[9999] md:hidden flex items-center gap-2 px-5 py-3 rounded-full bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-2xl transition-all border border-blue-500/20 active:scale-95"
+      >
+        {mobileView === 'map' ? (
+          <>
+            <span className="text-base">📋</span> Show Controls
+          </>
+        ) : (
+          <>
+            <span className="text-base">🗺️</span> Show Live Map
+          </>
+        )}
+      </button>
+
     </div>
   );
 }
