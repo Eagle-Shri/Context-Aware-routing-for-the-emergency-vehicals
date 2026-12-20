@@ -1,3 +1,4 @@
+
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -28,6 +29,18 @@ export default function LoginPage() {
 
       const data = await res.json();
 
+      // Existing account, but email is not verified
+      if (res.status === 403 && data.needsVerification) {
+        navigate('/verify-otp', {
+          state: {
+            userId: data.userId,
+            role,
+            email,
+          },
+        });
+        return;
+      }
+
       if (!res.ok) {
         setError(data.error || 'Login failed.');
         return;
@@ -35,9 +48,9 @@ export default function LoginPage() {
 
       login(data.user, data.token);
 
-      // Redirect based on role
       if (role === 'driver') navigate('/driver');
       else if (role === 'police') navigate('/police');
+
     } catch (err) {
       setError('Could not connect to server. Is the backend running?');
     } finally {
@@ -48,23 +61,28 @@ export default function LoginPage() {
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 flex items-center justify-center p-4">
       <div className="w-full max-w-md">
-        {/* Header */}
+
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-blue-600 shadow-lg shadow-blue-500/30 mb-4">
             <span className="text-3xl">🚑</span>
           </div>
           <h1 className="text-3xl font-bold text-white">SmartAmbulance</h1>
-          <p className="text-blue-300 text-sm mt-1">Emergency Routing System — Secure Login</p>
+          <p className="text-blue-300 text-sm mt-1">
+            Emergency Routing System — Secure Login
+          </p>
         </div>
 
-        {/* Card */}
         <div className="bg-white/10 backdrop-blur-md border border-white/20 rounded-2xl shadow-2xl p-8">
-          {/* Role Switch */}
+
           <div className="flex bg-white/10 rounded-xl p-1 mb-6">
             {['driver', 'police'].map((r) => (
               <button
                 key={r}
-                onClick={() => setRole(r)}
+                type="button"
+                onClick={() => {
+                  setRole(r);
+                  setError('');
+                }}
                 className={`flex-1 py-2.5 rounded-lg text-sm font-semibold transition-all duration-200 ${
                   role === r
                     ? 'bg-blue-600 text-white shadow-md'
@@ -78,7 +96,9 @@ export default function LoginPage() {
 
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
-              <label className="block text-blue-200 text-sm font-medium mb-1.5">Email Address</label>
+              <label className="block text-blue-200 text-sm font-medium mb-1.5">
+                Email Address
+              </label>
               <input
                 type="email"
                 value={email}
@@ -90,7 +110,9 @@ export default function LoginPage() {
             </div>
 
             <div>
-              <label className="block text-blue-200 text-sm font-medium mb-1.5">Password</label>
+              <label className="block text-blue-200 text-sm font-medium mb-1.5">
+                Password
+              </label>
               <input
                 type="password"
                 value={password}
@@ -118,15 +140,19 @@ export default function LoginPage() {
 
           <p className="text-center text-blue-300 text-sm mt-6">
             Don't have an account?{' '}
-            <Link to="/register" className="text-blue-400 hover:text-white font-semibold transition-colors">
+            <Link
+              to="/register"
+              className="text-blue-400 hover:text-white font-semibold transition-colors"
+            >
               Register here
             </Link>
           </p>
         </div>
 
-        {/* Back to dashboard link (for admins) */}
         <p className="text-center text-blue-400/60 text-xs mt-4">
-          <Link to="/" className="hover:text-blue-300 transition-colors">← Back to Admin Dashboard</Link>
+          <Link to="/" className="hover:text-blue-300 transition-colors">
+            ← Back to Admin Dashboard
+          </Link>
         </p>
       </div>
     </div>

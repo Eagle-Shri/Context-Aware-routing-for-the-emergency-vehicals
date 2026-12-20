@@ -210,55 +210,88 @@ router.post('/verify-otp', async (req, res) => {
 // POST /api/auth/login
 // Body: { email, password, role }
 // ─────────────────────────────────────────────
+
 router.post('/login', async (req, res) => {
   try {
     const { email, password, role } = req.body;
 
     if (!email || !password || !role) {
-      return res.status(400).json({ error: 'Email, password, and role are required.' });
+      return res.status(400).json({
+        error: 'Email, password, and role are required.'
+      });
     }
 
     if (!['driver', 'police'].includes(role)) {
-      return res.status(400).json({ error: 'Role must be "driver" or "police".' });
+      return res.status(400).json({
+        error: 'Role must be "driver" or "police".'
+      });
     }
 
-    const table = role === 'police' ? 'police_officers' : 'drivers';
+    const table = role === 'police'
+      ? 'police_officers'
+      : 'drivers';
+
     const result = await db.query(
-      `SELECT id, name, email, password_hash, is_verified, status FROM ${table} WHERE email = $1`,
+      `SELECT id, name, email, password_hash, is_verified, status
+       FROM ${table}
+       WHERE email = $1`,
       [email]
     );
 
     if (result.rows.length === 0) {
-      return res.status(401).json({ error: 'Invalid email or password.' });
+      return res.status(401).json({
+        error: 'Invalid email or password.'
+      });
     }
 
     const user = result.rows[0];
 
-    // Check if email is verified
-    if (!user.is_verified) {
-      return res.status(403).json({
-        error: 'Account not verified. Please complete OTP verification first.',
-        needsVerification: true,
+    // Check password before revealing account verification status
+    const isMatch = await bcrypt.compare(
+      password,
+      user.password_hash
+    );
+
+    if (!isMatch) {
+      return res.status(401).json({
+        error: 'Invalid email or password.'
       });
     }
 
-    // Compare password
-    const isMatch = await bcrypt.compare(password, user.password_hash);
-    if (!isMatch) {
-      return res.status(401).json({ error: 'Invalid email or password.' });
+    // Existing account needs OTP verification
+    if (!user.is_verified) {
+      return res.status(403).json({
+        error: 'Account not verified. Please complete OTP verification.',
+        needsVerification: true,
+        userId: user.id,
+        role
+      });
     }
 
-    // Issue JWT
-    const token = signToken({ id: user.id, email: user.email, role });
+    const token = signToken({
+      id: user.id,
+      email: user.email,
+      role
+    });
 
-    res.json({
+    return res.json({
       message: `Welcome back, ${user.name}!`,
       token,
-      user: { id: user.id, name: user.name, email: user.email, role, status: user.status },
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role,
+        status: user.status
+      }
     });
+
   } catch (err) {
     console.error('[auth/login]', err.message);
-    res.status(500).json({ error: 'Login failed. ' + err.message });
+
+    return res.status(500).json({
+      error: 'Login failed. Please try again.'
+    });
   }
 });
 
