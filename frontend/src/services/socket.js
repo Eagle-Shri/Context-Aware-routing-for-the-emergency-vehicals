@@ -7,7 +7,7 @@ class SocketService {
 		this.connected = false;
 	}
 
-	connect(url = window.location.origin) {
+	connect(url = import.meta.env.VITE_SOCKET_URL || window.location.origin) {
 		if (this.socket?.connected) return this.socket;
 
 		this.socket = io(url, {
