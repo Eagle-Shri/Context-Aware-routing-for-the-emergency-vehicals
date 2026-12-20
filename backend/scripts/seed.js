@@ -5,7 +5,8 @@
  * This script seeds the database with sample hospitals, police stations, and other data
  */
 
-require('dotenv').config();
+const path = require('path');
+require('dotenv').config({ path: path.resolve(__dirname, '..', '..', '.env') });
 const db = require('../db/db');
 
 async function seedHospitals() {
