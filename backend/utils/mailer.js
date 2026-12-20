@@ -1,8 +1,28 @@
 
 const { Resend } = require('resend');
 
-// Create Resend client
-const resend = new Resend(process.env.RESEND_API_KEY);
+const resendApiKey = process.env.RESEND_API_KEY;
+const resend = resendApiKey ? new Resend(resendApiKey) : null;
+
+const SAFE_NETWORK_ERROR_CODES = new Set([
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ENETUNREACH',
+  'EHOSTUNREACH',
+  'ECONNREFUSED',
+  'ETIMEDOUT',
+  'UND_ERR_CONNECT_TIMEOUT',
+]);
+
+function getSafeErrorCode(err) {
+  const code = err && err.cause && err.cause.code || err && err.code;
+  if (SAFE_NETWORK_ERROR_CODES.has(code)) return code;
+  if (err && err.name === 'TimeoutError') return 'TIMEOUT';
+  if (err && err.name === 'AbortError') return 'ABORTED';
+  return code === 'RESEND_API_REJECTED' || code === 'RESEND_API_KEY_MISSING'
+    ? code
+    : 'UNKNOWN';
+}
 
 /**
  * Send a 6-digit OTP to the specified email address.
@@ -15,30 +35,11 @@ async function sendOTP(email, otp, role = 'user') {
     role === 'police' ? '🚔 Police Officer' : '🚑 Ambulance Driver';
 
   try {
-    // Step 1: Test connection to Resend API
-    console.log('Testing connection to Resend API...');
-
-    const response = await fetch('https://api.resend.com/domains', {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
-      },
-      signal: AbortSignal.timeout(15000),
-    });
-
-    console.log('Resend API HTTP status:', response.status);
-
-    const result = await response.text();
-
-    if (!response.ok) {
-      console.error('Resend API response:', result);
-      throw new Error(`Resend API returned HTTP ${response.status}`);
+    if (!resend) {
+      const error = new Error('Resend API key is not configured');
+      error.code = 'RESEND_API_KEY_MISSING';
+      throw error;
     }
-
-    console.log('Resend API connection successful.');
-
-    // Step 2: Send OTP email
-    console.log('Attempting to send OTP email...');
 
     const { data, error } = await resend.emails.send({
       from: 'SmartAmbulance <onboarding@resend.dev>',
@@ -89,8 +90,12 @@ async function sendOTP(email, otp, role = 'user') {
     });
 
     if (error) {
-      console.error('RESEND EMAIL ERROR:', error);
-      throw new Error(error.message || 'Email sending failed');
+      const sendError = new Error('Resend rejected the email request');
+      sendError.code = 'RESEND_API_REJECTED';
+      if (Number.isInteger(error.statusCode)) {
+        sendError.statusCode = error.statusCode;
+      }
+      throw sendError;
     }
 
     console.log('OTP email sent successfully.');
@@ -99,7 +104,10 @@ async function sendOTP(email, otp, role = 'user') {
     return data;
 
   } catch (err) {
-    console.error('OTP EMAIL ERROR:', err.message);
+    console.error('[mailer] Resend send failed', {
+      code: getSafeErrorCode(err),
+      statusCode: Number.isInteger(err.statusCode) ? err.statusCode : undefined,
+    });
     throw err;
   }
 }

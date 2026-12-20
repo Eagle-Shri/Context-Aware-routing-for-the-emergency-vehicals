@@ -59,7 +59,11 @@ app.use('/api/auth', authRoutes);
 
 // Health check
 app.get('/health', (req, res) => {
-  res.json({ status: 'OK', timestamp: new Date().toISOString() });
+  res.json({
+    status: 'OK',
+    timestamp: new Date().toISOString(),
+    commit: process.env.RENDER_GIT_COMMIT || null,
+  });
 });
 
 // 404 handler

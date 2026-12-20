@@ -267,27 +267,44 @@ router.post('/login', async (req, res) => {
 // Body: { userId, role }
 // ─────────────────────────────────────────────
 router.post('/resend-otp', async (req, res) => {
-  try {
-    const { userId, role } = req.body;
-    const table = role === 'police' ? 'police_officers' : 'drivers';
-
-    const result = await db.query(`SELECT id, email, is_verified FROM ${table} WHERE id = $1`, [userId]);
-    if (result.rows.length === 0) return res.status(404).json({ error: 'User not found.' });
-
-    const user = result.rows[0];
-    if (user.is_verified) return res.status(400).json({ error: 'Account is already verified.' });
-
-    const otp = generateOTP();
-    const otp_expires = generateOTPExpiry();
-
-    await db.query(`UPDATE ${table} SET otp = $1, otp_expires = $2 WHERE id = $3`, [otp, otp_expires, userId]);
-    await sendOTP(user.email, otp, role);
-
-    res.json({ message: 'A new OTP has been sent to your email.' });
-  } catch (err) {
-    console.error('[auth/resend-otp]', err.message);
-    res.status(500).json({ error: 'Failed to resend OTP. ' + err.message });
+  const { userId, role } = req.body || {};
+  if (!userId || !['driver', 'police'].includes(role)) {
+    return res.status(400).json({ error: 'A valid userId and role are required.' });
   }
+
+  const table = role === 'police' ? 'police_officers' : 'drivers';
+
+  let result;
+  try {
+    result = await db.query(`SELECT id, email, is_verified FROM ${table} WHERE id = $1`, [userId]);
+  } catch (err) {
+    console.error('[auth/resend-otp] account lookup failed', err.code || 'UNKNOWN');
+    return res.status(500).json({ error: 'Could not load the account for OTP resend.' });
+  }
+
+  if (result.rows.length === 0) return res.status(404).json({ error: 'User not found.' });
+
+  const user = result.rows[0];
+  if (user.is_verified) return res.status(400).json({ error: 'Account is already verified.' });
+
+  const otp = generateOTP();
+  const otp_expires = generateOTPExpiry();
+
+  try {
+    await db.query(`UPDATE ${table} SET otp = $1, otp_expires = $2 WHERE id = $3`, [otp, otp_expires, userId]);
+  } catch (err) {
+    console.error('[auth/resend-otp] OTP database update failed', err.code || 'UNKNOWN');
+    return res.status(500).json({ error: 'Could not update the OTP. No email was sent.' });
+  }
+
+  try {
+    await sendOTP(user.email, otp, role);
+  } catch (err) {
+    console.error('[auth/resend-otp] email delivery failed');
+    return res.status(502).json({ error: 'The OTP was updated, but email delivery failed. Please try again.' });
+  }
+
+  return res.json({ message: 'A new OTP has been sent to your email.' });
 });
 
 module.exports = router;
