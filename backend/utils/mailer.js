@@ -43,7 +43,7 @@ async function sendOTP(email, otp, role = 'user') {
 
     const { data, error } = await resend.emails.send({
       from: 'SmartAmbulance <onboarding@resend.dev>',
-      to: 'shrikantengle3@gmail.com',
+      to: email,
       subject: 'Your SmartAmbulance Verification Code',
 
       html: `
